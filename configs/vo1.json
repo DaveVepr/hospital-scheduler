@@ -1,0 +1,21 @@
+{
+  "hospitalName": "Oddělení 1",
+  "daysCount": 2,
+  "defaultDayDoctors": 1,
+  "defaultNightDoctors": 1,
+  "doctors": [
+    {
+      "name": "Adam",
+      "qualifications": []
+    },
+    {
+      "name": "Barbora",
+      "qualifications": []
+    }
+  ],
+  "rules": [
+    {
+      "type": "MaxOneShiftPerDay"
+    }
+  ]
+}
