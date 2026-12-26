@@ -1,4 +1,6 @@
-﻿using HospitalScheduler.Models;
+﻿// Autor: David Vepřek
+
+using HospitalScheduler.Models;
 using System;
 using System.Collections.Generic;
 using System.Linq;

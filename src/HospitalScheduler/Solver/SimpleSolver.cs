@@ -1,10 +1,7 @@
-﻿using HospitalScheduler.Models;
+﻿// Autor: David Vepřek
+using HospitalScheduler.Models;
 using HospitalScheduler.Rules;
 using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 
 namespace HospitalScheduler.Solver
 {
@@ -12,7 +9,11 @@ namespace HospitalScheduler.Solver
     {
         private readonly HospitalConfig _config;
         private readonly List<IRule> _rules;
-        private readonly List<Schedule> _solutions = new();
+        private readonly List<Schedule> _sampleSolutions = new();
+        private int _maxStoredSamples;
+        private long? _limit;
+
+        public long TotalFoundCount { get; private set; }
 
         public SimpleSolver(HospitalConfig config, List<IRule> rules)
         {
@@ -20,21 +21,32 @@ namespace HospitalScheduler.Solver
             _rules = rules;
         }
 
-        public List<Schedule> Solve()
+        public List<Schedule> Solve(long? limit = null, int maxStoredSamples = 5)
         {
-            _solutions.Clear();
+            _sampleSolutions.Clear();
+            TotalFoundCount = 0;
+            _limit = limit;
+            _maxStoredSamples = maxStoredSamples;
+
             var schedule = new Schedule(_config);
             Backtrack(schedule, shiftIndex: 0, startDoctorId: 0);
-            return _solutions;
+            return _sampleSolutions;
         }
 
         private void Backtrack(Schedule schedule, int shiftIndex, int startDoctorId)
         {
+            if (_limit.HasValue && TotalFoundCount >= _limit.Value)
+                return;
+
             if (shiftIndex == schedule.Shifts.Count)
             {
                 if (AreCompleteRulesValid(schedule))
                 {
-                    _solutions.Add(schedule.Clone());
+                    TotalFoundCount++;
+                    if (_sampleSolutions.Count < _maxStoredSamples)
+                    {
+                        _sampleSolutions.Add(schedule.Clone());
+                    }
                 }
                 return;
             }
@@ -49,6 +61,9 @@ namespace HospitalScheduler.Solver
 
             for (int docId = startDoctorId; docId < _config.Doctors.Count; docId++)
             {
+                if (_limit.HasValue && TotalFoundCount >= _limit.Value)
+                    return;
+
                 currentShift.DoctorIds.Add(docId);
 
                 if (ArePartialRulesValid(schedule, shiftIndex, docId))

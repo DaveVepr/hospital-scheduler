@@ -1,4 +1,6 @@
-﻿using HospitalScheduler.Models;
+﻿// Autor: David Vepřek
+
+using HospitalScheduler.Models;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -8,7 +10,7 @@ using System.Threading.Tasks;
 
 namespace HospitalScheduler.Services
 {
-    internal class ConfigLoader
+    public class ConfigLoader
     {
         private static readonly JsonSerializerOptions JsonOptions = new()
         {

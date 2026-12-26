@@ -1,7 +1,10 @@
-﻿using HospitalScheduler.Models;
+﻿// Autor: David Vepřek
+
+using HospitalScheduler.Models;
 using HospitalScheduler.Rules;
 using HospitalScheduler.Services;
 using HospitalScheduler.Solver;
+using System.Diagnostics;
 using System.Text.Json;
 
 namespace HospitalScheduler
@@ -10,24 +13,29 @@ namespace HospitalScheduler
     {
         static void Main(string[] args)
         {
-            string fileName = args.Length > 0 ? args[0] : "vo1.json";
+            string fileName = args.Length > 0 ? args[0] : "vt2.json";
             var loader = new ConfigLoader();
 
             try
             {
                 HospitalConfig config = loader.Load(fileName);
-                Console.WriteLine($"Načteno: {config.HospitalName} | Dnů: {config.DaysCount} | Lékařů: {config.Doctors.Count}");
+                List<IRule> rules = RuleFactory.CreateRules(config);
 
-                var rules = new List<IRule> { new MaxOneShiftPerDayRule() };
+                Console.WriteLine($"Načteno: {config.HospitalName} | Dnů: {config.DaysCount} | Lékařů: {config.Doctors.Count} | Pravidel: {rules.Count}");
+                Console.WriteLine("Počítám...");
 
+                var sw = Stopwatch.StartNew();
                 var solver = new SimpleSolver(config, rules);
-                List<Schedule> solutions = solver.Solve();
+                List<Schedule> samples = solver.Solve(limit: null, maxStoredSamples: 3);
+                sw.Stop();
 
-                Console.WriteLine($"Nalezeno přípustných rozpisů: {solutions.Count}\n");
-                for (int i = 0; i < solutions.Count; i++)
+                Console.WriteLine($"Hotovo za {sw.Elapsed.TotalSeconds:F2} s.");
+                Console.WriteLine($"Celkem nalezeno přípustných rozpisů: {solver.TotalFoundCount}\n");
+
+                for (int i = 0; i < samples.Count; i++)
                 {
-                    Console.WriteLine($"--- Řešení #{i + 1} ---");
-                    Console.WriteLine(solutions[i].ToReadableString());
+                    Console.WriteLine($"--- Ukázka řešení #{i + 1} ---");
+                    Console.WriteLine(samples[i].ToReadableString());
                 }
             }
             catch (Exception ex)

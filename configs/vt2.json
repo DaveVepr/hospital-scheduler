@@ -1,0 +1,22 @@
+{
+  "hospitalName": "Oddělení VT2",
+  "daysCount": 7,
+  "defaultDayDoctors": 1,
+  "defaultNightDoctors": 1,
+  "doctors": [
+    { "name": "Adam", "qualifications": [] },
+    { "name": "Barbora", "qualifications": [] },
+    { "name": "Cyril", "qualifications": [] },
+    { "name": "David", "qualifications": [] },
+    { "name": "Eva", "qualifications": [] }
+  ],
+  "rules": [
+    { "type": "MaxOneShiftPerDay" },
+    { "type": "NoDayAfterNight" },
+    { "type": "UnavailableDays", "doctor": "Adam", "days": [0, 2] },
+    { "type": "UnavailableDays", "doctor": "Barbora", "days": [5, 6] },
+    { "type": "AllowedShiftType", "doctor": "Cyril", "shiftType": "Night" },
+    { "type": "ShiftCount", "doctor": "David", "min": 2 },
+    { "type": "ShiftCount", "doctor": "Eva", "max": 3 }
+  ]
+}

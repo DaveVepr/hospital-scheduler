@@ -1,4 +1,6 @@
-﻿using System;
+﻿// Autor: David Vepřek
+
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -25,5 +27,12 @@ namespace HospitalScheduler.Models
     public class RuleConfig
     {
         public string Type { get; set; } = "";
+        public string? Doctor { get; set; }
+        public List<int>? Days { get; set; }
+        public string? ShiftType { get; set; }
+        public int? Min { get; set; }
+        public int? Max { get; set; }
+        public int? FromDay { get; set; }
+        public int? ToDay { get; set; }
     }
 }
