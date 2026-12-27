@@ -28,19 +28,49 @@ namespace HospitalScheduler.Rules
                         break;
 
                     case "UnavailableDays":
-                        int unavailDocId = FindDoctorId(config, rc.Doctor);
-                        rules.Add(new UnavailableDaysRule(unavailDocId, rc.Days ?? new List<int>()));
+                        rules.Add(new UnavailableDaysRule(
+                            FindDoctorId(config, rc.Doctor),
+                            rc.Days ?? new List<int>()));
                         break;
 
                     case "AllowedShiftType":
-                        int shiftDocId = FindDoctorId(config, rc.Doctor);
-                        ShiftType shiftType = Enum.Parse<ShiftType>(rc.ShiftType ?? "", ignoreCase: true);
-                        rules.Add(new AllowedShiftTypeRule(shiftDocId, shiftType, rc.FromDay, rc.ToDay));
+                        ShiftType allowed = Enum.Parse<ShiftType>(rc.ShiftType ?? "", ignoreCase: true);
+                        rules.Add(new AllowedShiftTypeRule(
+                            FindDoctorId(config, rc.Doctor), allowed, rc.FromDay, rc.ToDay));
                         break;
 
                     case "ShiftCount":
-                        int countDocId = FindDoctorId(config, rc.Doctor);
-                        rules.Add(new ShiftCountRule(countDocId, rc.Min, rc.Max));
+                        ShiftType? countType = string.IsNullOrWhiteSpace(rc.ShiftType)
+                            ? null
+                            : Enum.Parse<ShiftType>(rc.ShiftType, ignoreCase: true);
+                        rules.Add(new ShiftCountRule(
+                            FindDoctorId(config, rc.Doctor), rc.Min, rc.Max, rc.FromDay, rc.ToDay, countType));
+                        break;
+
+                    case "RequiredQualification":
+                        rules.Add(new RequiredQualificationRule(rc.Qualification ?? "", rc.Min ?? 1));
+                        break;
+
+                    case "ForbiddenPair":
+                        rules.Add(new ForbiddenPairRule(
+                            FindDoctorId(config, rc.Doctor),
+                            FindDoctorId(config, rc.Doctor2),
+                            rc.ExceptWeekends));
+                        break;
+
+                    case "RequiresColleague":
+                        var colleagues = (rc.Doctors ?? new List<string>()).Select(name => FindDoctorId(config, name));
+                        rules.Add(new RequiresColleagueRule(FindDoctorId(config, rc.Doctor), colleagues));
+                        break;
+
+                    case "NoConsecutiveNights":
+                        int? nightDoc = string.IsNullOrWhiteSpace(rc.Doctor) ? null : FindDoctorId(config, rc.Doctor);
+                        rules.Add(new NoConsecutiveNightsRule(nightDoc));
+                        break;
+
+                    case "MaxConsecutiveDays":
+                        int? streakDoc = string.IsNullOrWhiteSpace(rc.Doctor) ? null : FindDoctorId(config, rc.Doctor);
+                        rules.Add(new MaxConsecutiveDaysRule(rc.Max ?? 1, streakDoc));
                         break;
 
                     default:
@@ -57,9 +87,7 @@ namespace HospitalScheduler.Rules
                 d.Name.Equals(doctorName, StringComparison.OrdinalIgnoreCase));
 
             if (index == -1)
-            {
                 throw new ArgumentException($"Lékař '{doctorName}' použitý v pravidle nebyl nalezen.");
-            }
 
             return index;
         }

@@ -1,0 +1,26 @@
+{
+  "hospitalName": "Chirurgie VU3",
+  "daysCount": 7,
+  "defaultDayDoctors": 2,
+  "defaultNightDoctors": 2,
+  "doctors": [
+    { "name": "Adam", "qualifications": ["Chirurgie"] },
+    { "name": "Barbora", "qualifications": ["Chirurgie"] },
+    { "name": "Cyril", "qualifications": ["Chirurgie"] },
+    { "name": "David", "qualifications": [] },
+    { "name": "Eva", "qualifications": [] },
+    { "name": "Filip", "qualifications": [] },
+    { "name": "Gabriela", "qualifications": ["Chirurgie", "Intenzivní medicína"] },
+    { "name": "Hana", "qualifications": ["Anesteziologie"] }
+  ],
+  "rules": [
+    { "type": "MaxOneShiftPerDay" },
+    { "type": "RequiredQualification", "qualification": "Chirurgie", "min": 1 },
+    { "type": "RequiresColleague", "doctor": "David", "doctors": ["Adam", "Gabriela"] },
+    { "type": "ForbiddenPair", "doctor": "Barbora", "doctor2": "Cyril" },
+    { "type": "UnavailableDays", "doctor": "Eva", "days": [1, 3] },
+    { "type": "UnavailableDays", "doctor": "Filip", "days": [5, 6] },
+    { "type": "NoConsecutiveNights", "doctor": "Gabriela" },
+    { "type": "AllowedShiftType", "doctor": "Hana", "shiftType": "Day" }
+  ]
+}

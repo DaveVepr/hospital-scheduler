@@ -14,6 +14,8 @@ namespace HospitalScheduler.Models
         public int DaysCount { get; set; }
         public int DefaultDayDoctors { get; set; }
         public int DefaultNightDoctors { get; set; }
+        public int? WeekendDayDoctors { get; set; }
+        public int? WeekendNightDoctors { get; set; }
         public List<DoctorConfig> Doctors { get; set; } = new();
         public List<RuleConfig> Rules { get; set; } = new();
     }
@@ -28,11 +30,15 @@ namespace HospitalScheduler.Models
     {
         public string Type { get; set; } = "";
         public string? Doctor { get; set; }
+        public string? Doctor2 { get; set; }
+        public List<string>? Doctors { get; set; }
         public List<int>? Days { get; set; }
         public string? ShiftType { get; set; }
+        public string? Qualification { get; set; }
         public int? Min { get; set; }
         public int? Max { get; set; }
         public int? FromDay { get; set; }
         public int? ToDay { get; set; }
+        public bool ExceptWeekends { get; set; }
     }
 }

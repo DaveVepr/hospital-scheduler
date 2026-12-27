@@ -39,8 +39,18 @@ namespace HospitalScheduler.Models
             Config = config;
             for (int day = 0; day < config.DaysCount; day++)
             {
-                Shifts.Add(new Shift(day, ShiftType.Day, config.DefaultDayDoctors));
-                Shifts.Add(new Shift(day, ShiftType.Night, config.DefaultNightDoctors));
+                bool isWeekend = (day % 7 == 5) || (day % 7 == 6);
+
+                int dayDocs = isWeekend && config.WeekendDayDoctors.HasValue
+                    ? config.WeekendDayDoctors.Value
+                    : config.DefaultDayDoctors;
+
+                int nightDocs = isWeekend && config.WeekendNightDoctors.HasValue
+                    ? config.WeekendNightDoctors.Value
+                    : config.DefaultNightDoctors;
+
+                Shifts.Add(new Shift(day, ShiftType.Day, dayDocs));
+                Shifts.Add(new Shift(day, ShiftType.Night, nightDocs));
             }
         }
 
