@@ -12,6 +12,14 @@ using System.Threading.Tasks;
 
 namespace HospitalScheduler.Solver
 {
+    public class WorkerInfo
+    {
+        public int Id { get; set; }
+        public string State { get; set; } = "Čeká";
+        public int ProcessedBranches { get; set; }
+        public long FoundSolutions { get; set; }
+    }
+
     public class ParallelSolver
     {
         private readonly HospitalConfig _config;
@@ -25,6 +33,7 @@ namespace HospitalScheduler.Solver
 
         private readonly Stopwatch _stopwatch = new();
         private readonly List<Schedule> _sampleSolutions = new();
+        private WorkerInfo[] _workers = Array.Empty<WorkerInfo>();
         private Task? _coordinatorTask;
 
         private long _totalFoundCount;
@@ -71,6 +80,13 @@ namespace HospitalScheduler.Solver
                 _cts.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds.Value));
             }
 
+            // Vytvoření přehledu stavu pro každé pracovní vlákno
+            _workers = new WorkerInfo[ThreadCount];
+            for (int i = 0; i < ThreadCount; i++)
+            {
+                _workers[i] = new WorkerInfo { Id = i + 1 };
+            }
+
             Schedule emptySchedule = new(_config);
             _splitDepth = (emptySchedule.Shifts.Count > 2 && emptySchedule.Shifts[0].RequiredDoctors == 1) ? 2 : 1;
             GenerateInitialBranches(emptySchedule, 0, 0);
@@ -83,15 +99,16 @@ namespace HospitalScheduler.Solver
             _logger.Log($"START | Nemocnice: {_config.HospitalName} | Vlákna: {ThreadCount} | Větví ve frontě: {TotalBranches} | Limit: {(limit?.ToString() ?? "bez limitu")} | Timeout: {(timeoutSeconds?.ToString() ?? "bez limitu")} s");
 
             CancellationToken token = _cts.Token;
-            Task[] workers = new Task[ThreadCount];
+            Task[] workerTasks = new Task[ThreadCount];
             for (int i = 0; i < ThreadCount; i++)
             {
-                workers[i] = Task.Run(() => WorkerLoop(token));
+                WorkerInfo worker = _workers[i];
+                workerTasks[i] = Task.Run(() => WorkerLoop(worker, token));
             }
 
             _coordinatorTask = Task.Run(() =>
             {
-                Task.WaitAll(workers);
+                Task.WaitAll(workerTasks);
                 FinishRun(token);
             });
         }
@@ -132,6 +149,11 @@ namespace HospitalScheduler.Solver
         public void WaitUntilFinished()
         {
             _coordinatorTask?.Wait();
+        }
+
+        public WorkerInfo[] GetWorkers()
+        {
+            return _workers;
         }
 
         public List<Schedule> GetSampleSolutions()
@@ -187,24 +209,44 @@ namespace HospitalScheduler.Solver
             }
         }
 
-        private void WorkerLoop(CancellationToken token)
+        private void WorkerLoop(WorkerInfo worker, CancellationToken token)
         {
+            worker.State = "Pracuje";
+            _logger.Log($"[Vlákno {worker.Id}] START");
+
             try
             {
                 while (!token.IsCancellationRequested && _workQueue.TryDequeue(out Schedule? branch))
                 {
-                    Backtrack(branch, _splitDepth, 0, token);
+                    long foundBefore = worker.FoundSolutions;
+                    Backtrack(branch, _splitDepth, 0, worker, token);
+                    long foundInBranch = worker.FoundSolutions - foundBefore;
+
+                    if (!token.IsCancellationRequested)
+                    {
+                        worker.ProcessedBranches++;
+                        _logger.Log($"[Vlákno {worker.Id}] Větev #{worker.ProcessedBranches} hotova | Nalezeno ve větvi: {foundInBranch}");
+                    }
                 }
+
+                worker.State = token.IsCancellationRequested ? "Zastaveno" : "Dokončeno";
             }
             catch (OperationCanceledException)
             {
+                worker.State = "Zastaveno";
             }
+
+            _logger.Log($"[Vlákno {worker.Id}] KONEC | Stav: {worker.State} | Větví: {worker.ProcessedBranches} | Nalezeno: {worker.FoundSolutions}");
         }
 
-        private void Backtrack(Schedule schedule, int shiftIndex, int startDoctorId, CancellationToken token)
+        private void Backtrack(Schedule schedule, int shiftIndex, int startDoctorId, WorkerInfo worker, CancellationToken token)
         {
             if (!_pauseEvent.IsSet)
+            {
+                worker.State = "Pozastaveno";
                 _pauseEvent.Wait(token);
+                worker.State = "Pracuje";
+            }
 
             if (token.IsCancellationRequested)
                 return;
@@ -222,6 +264,8 @@ namespace HospitalScheduler.Solver
                         _cts?.Cancel();
                         return;
                     }
+
+                    worker.FoundSolutions++;
 
                     lock (_samplesLock)
                     {
@@ -244,7 +288,7 @@ namespace HospitalScheduler.Solver
 
             if (currentShift.DoctorIds.Count == currentShift.RequiredDoctors)
             {
-                Backtrack(schedule, shiftIndex + 1, 0, token);
+                Backtrack(schedule, shiftIndex + 1, 0, worker, token);
                 return;
             }
 
@@ -257,7 +301,7 @@ namespace HospitalScheduler.Solver
 
                 if (ArePartialRulesValid(schedule, shiftIndex, docId))
                 {
-                    Backtrack(schedule, shiftIndex, docId + 1, token);
+                    Backtrack(schedule, shiftIndex, docId + 1, worker, token);
                 }
 
                 currentShift.DoctorIds.RemoveAt(currentShift.DoctorIds.Count - 1);

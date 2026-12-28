@@ -1,10 +1,11 @@
 ﻿// Autor: David Vepřek
-
 using HospitalScheduler.Models;
 using HospitalScheduler.Rules;
 using HospitalScheduler.Services;
 using HospitalScheduler.Solver;
+using HospitalScheduler.UI;
 using System.Diagnostics;
+using System.Text;
 using System.Text.Json;
 
 namespace HospitalScheduler
@@ -13,35 +14,19 @@ namespace HospitalScheduler
     {
         static void Main(string[] args)
         {
-            string fileName = args.Length > 0 ? args[0] : "vt2.json";
-            var loader = new ConfigLoader();
+            Console.OutputEncoding = Encoding.UTF8;
 
-            try
+            using var singleInstance = new Mutex(true, "HospitalScheduler_SingleInstance_Mutex", out bool isNewInstance);
+            if (!isNewInstance)
             {
-                HospitalConfig config = loader.Load(fileName);
-                List<IRule> rules = RuleFactory.CreateRules(config);
-
-                Console.WriteLine($"Načteno: {config.HospitalName} | Dnů: {config.DaysCount} | Lékařů: {config.Doctors.Count} | Pravidel: {rules.Count}");
-                Console.WriteLine("Počítám...");
-
-                var sw = Stopwatch.StartNew();
-                var solver = new SimpleSolver(config, rules);
-                List<Schedule> samples = solver.Solve(limit: null, maxStoredSamples: 3);
-                sw.Stop();
-
-                Console.WriteLine($"Hotovo za {sw.Elapsed.TotalSeconds:F2} s.");
-                Console.WriteLine($"Celkem nalezeno přípustných rozpisů: {solver.TotalFoundCount}\n");
-
-                for (int i = 0; i < samples.Count; i++)
-                {
-                    Console.WriteLine($"--- Ukázka řešení #{i + 1} ---");
-                    Console.WriteLine(samples[i].ToReadableString());
-                }
+                Console.WriteLine("Aplikace HospitalScheduler už běží v jiném okně.");
+                return;
             }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"Chyba: {ex.Message}");
-            }
+
+            string? initialConfig = args.Length > 0 ? args[0] : "vo1.json";
+            var app = new ConsoleUI();
+            app.Run(initialConfig);
         }
+
     }
 }
