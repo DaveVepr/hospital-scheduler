@@ -1,0 +1,21 @@
+{
+  "hospitalName": "Nedostatek personálu R5X",
+  "daysCount": 7,
+  "defaultDayDoctors": 2,
+  "defaultNightDoctors": 2,
+  "doctors": [
+    { "name": "Adam", "qualifications": [] },
+    { "name": "Barbora", "qualifications": [] },
+    { "name": "Cyril", "qualifications": [] },
+    { "name": "David", "qualifications": [] },
+    { "name": "Eva", "qualifications": [] },
+    { "name": "Filip", "qualifications": [] }
+  ],
+  "rules": [
+    { "type": "MaxOneShiftPerDay" },
+    { "type": "UnavailableDays", "doctor": "Adam", "days": [4] },
+    { "type": "UnavailableDays", "doctor": "Barbora", "days": [4] },
+    { "type": "UnavailableDays", "doctor": "Cyril", "days": [4] },
+    { "type": "UnavailableDays", "doctor": "David", "days": [4] }
+  ]
+}

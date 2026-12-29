@@ -1,0 +1,33 @@
+{
+  "hospitalName": "Měsíční rozpis O4V",
+  "daysCount": 28,
+  "defaultDayDoctors": 3,
+  "defaultNightDoctors": 2,
+  "weekendDayDoctors": 2,
+  "weekendNightDoctors": 2,
+  "doctors": [
+    { "name": "Adam", "qualifications": [] },
+    { "name": "Barbora", "qualifications": [] },
+    { "name": "Cyril", "qualifications": [] },
+    { "name": "David", "qualifications": [] },
+    { "name": "Eva", "qualifications": [] },
+    { "name": "Filip", "qualifications": [] },
+    { "name": "Gabriela", "qualifications": [] },
+    { "name": "Hana", "qualifications": [] },
+    { "name": "Ivan", "qualifications": [] },
+    { "name": "Jana", "qualifications": [] }
+  ],
+  "rules": [
+    { "type": "MaxOneShiftPerDay" },
+    { "type": "UnavailableDays", "doctor": "Adam", "days": [7, 8, 9, 10, 11, 12, 13] },
+    { "type": "UnavailableDays", "doctor": "Barbora", "days": [0, 7, 14] },
+    { "type": "AllowedShiftType", "doctor": "Cyril", "shiftType": "Day", "fromDay": 0, "toDay": 13 },
+    { "type": "ShiftCount", "doctor": "David", "max": 8 },
+    { "type": "ForbiddenPair", "doctor": "Eva", "doctor2": "Filip", "exceptWeekends": true },
+    { "type": "MaxConsecutiveDays", "doctor": "Gabriela", "max": 3 },
+    { "type": "ShiftCount", "doctor": "Hana", "shiftType": "Day", "min": 1, "fromDay": 0, "toDay": 6 },
+    { "type": "ShiftCount", "doctor": "Hana", "shiftType": "Day", "min": 1, "fromDay": 7, "toDay": 13 },
+    { "type": "ShiftCount", "doctor": "Hana", "shiftType": "Day", "min": 1, "fromDay": 14, "toDay": 20 },
+    { "type": "ShiftCount", "doctor": "Hana", "shiftType": "Day", "min": 1, "fromDay": 21, "toDay": 27 }
+  ]
+}
