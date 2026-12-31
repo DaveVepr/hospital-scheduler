@@ -3,7 +3,7 @@
 * **Název projektu:** HospitalScheduler – Paralelní generátor rozpisů služeb lékařů
 * **Autor:** David Vepřek
 * **Kontaktní údaje:** `veprek@spsejecna.cz`
-* **Škola:** Střední průmyslová škola elektrotechnická, Praha 2, Ječná 30 (SPŠE Ječná), třída C4b
+* **Škola:** Střední průmyslová škola elektrotechnická, Praha 2, Ječná 30 (SPŠE Ječná)
 * **Datum vypracování:** prosinec 2026
 * **Typ projektu:** Školní projekt
 
