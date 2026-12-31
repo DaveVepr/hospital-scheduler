@@ -118,6 +118,27 @@ namespace HospitalScheduler.UI
                         PrintHelp();
                         break;
 
+                    case "new":
+                        _solver?.Stop();
+                        string? createdFile = ConfigEditor.CreateNew();
+                        if (createdFile != null)
+                            LoadConfig(createdFile);
+                        break;
+
+                    case "edit":
+                        if (_config == null)
+                        {
+                            WriteColor("Nejdřív načti nějakou konfiguraci (load) nebo vytvoř novou (new).", ConsoleColor.Yellow);
+                        }
+                        else
+                        {
+                            _solver?.Stop();
+                            string? editedFile = ConfigEditor.Edit(_config, _currentFile);
+                            if (editedFile != null)
+                                LoadConfig(editedFile);
+                        }
+                        break;
+
                     case "quit":
                     case "exit":
                         _solver?.Stop();
@@ -330,6 +351,8 @@ namespace HospitalScheduler.UI
             Console.WriteLine("  show                 - vypíše ukázky rozpisů do konzole");
             Console.WriteLine("  html                 - vygeneruje přehlednou HTML tabulku a otevře ji");
             Console.WriteLine("  help / quit          - nápověda / ukončení programu");
+            Console.WriteLine("  new                   - Vytvoří novou konfiguraci nemocnice v editoru");
+            Console.WriteLine("  edit                  - Upraví aktuálně načtenou konfiguraci v editoru");
         }
 
         private static void WriteColor(string text, ConsoleColor color)
