@@ -22,6 +22,23 @@ namespace HospitalScheduler.UI
             Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
         };
 
+        // Zkratky dnů v týdnu pro rychlejší zadávání nedostupných dnů
+        private static readonly Dictionary<string, int[]> DayShortcuts = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["po"] = new[] { 0 },
+            ["ut"] = new[] { 1 },
+            ["út"] = new[] { 1 },
+            ["st"] = new[] { 2 },
+            ["ct"] = new[] { 3 },
+            ["čt"] = new[] { 3 },
+            ["pa"] = new[] { 4 },
+            ["pá"] = new[] { 4 },
+            ["so"] = new[] { 5 },
+            ["ne"] = new[] { 6 },
+            ["vikend"] = new[] { 5, 6 },
+            ["víkend"] = new[] { 5, 6 }
+        };
+
         public static string? CreateNew()
         {
             var config = new HospitalConfig
@@ -40,13 +57,14 @@ namespace HospitalScheduler.UI
 
         public static string? Edit(HospitalConfig currentConfig, string currentFileName)
         {
-            // Hluboká kopie přes JSON, aby tlačítko "Zrušit" nezměnilo aktivní konfiguraci
+            // Hluboká kopie přes JSON, aby volba "Zrušit" nezměnila aktivní konfiguraci
             string json = JsonSerializer.Serialize(currentConfig);
             HospitalConfig copy = JsonSerializer.Deserialize<HospitalConfig>(json) ?? new HospitalConfig();
 
             return RunMenu(copy, Path.GetFileName(currentFileName));
         }
 
+        // Hlavní menu editoru konfigurace
         private static string? RunMenu(HospitalConfig config, string defaultFileName)
         {
             while (true)
@@ -54,9 +72,9 @@ namespace HospitalScheduler.UI
                 PrintSummary(config);
                 Console.WriteLine("1 - Upravit základní údaje (název, dny, počty na směně)");
                 Console.WriteLine("2 - Globální pravidla [ANO/NE] (1/den, po noční ne denní, atestace)");
-                Console.WriteLine("3 - Přidat lékaře + jeho omezení (Enter = přeskočit)");
+                Console.WriteLine("3 - Přidat lékaře + jeho omezení (Enter = konec)");
                 Console.WriteLine("4 - Odebrat lékaře");
-                Console.WriteLine("5 - Přidat vztah dvojic / pokročilé pravidlo");
+                Console.WriteLine("5 - Přidat pravidlo / upravit kvalifikace lékaře");
                 Console.WriteLine("6 - Vypsat nebo smazat pravidlo");
                 Console.WriteLine("7 - Uložit do JSON a načíst");
                 Console.WriteLine("0 - Zrušit bez uložení");
@@ -66,7 +84,7 @@ namespace HospitalScheduler.UI
                 {
                     case "1": EditBasicInfo(config); break;
                     case "2": EditGlobalRules(config); break;
-                    case "3": AddDoctorQuick(config); break;
+                    case "3": AddDoctorsQuick(config); break;
                     case "4": RemoveDoctor(config); break;
                     case "5": AddExtraRule(config); break;
                     case "6": ManageRules(config); break;
@@ -81,7 +99,11 @@ namespace HospitalScheduler.UI
         {
             bool maxOne = c.Rules.Any(r => r.Type == "MaxOneShiftPerDay");
             bool noAfter = c.Rules.Any(r => r.Type == "NoDayAfterNight");
-            string doctors = c.Doctors.Count == 0 ? "(žádní)" : string.Join(", ", c.Doctors.Select(d => d.Name));
+            string doctors = c.Doctors.Count == 0
+                ? "(žádní)"
+                : string.Join(", ", c.Doctors.Select(d => d.Qualifications.Count > 0
+                    ? $"{d.Name} [{string.Join("/", d.Qualifications)}]"
+                    : d.Name));
 
             Console.WriteLine($"\n--- EDITOR: {c.HospitalName} ({c.DaysCount} dní) ---");
             Console.WriteLine($"Směny: Den={c.DefaultDayDoctors}, Noc={c.DefaultNightDoctors}" +
@@ -102,13 +124,16 @@ namespace HospitalScheduler.UI
             c.DefaultDayDoctors = ReadInt($"Lékařů na denní směně [{c.DefaultDayDoctors}]: ", c.DefaultDayDoctors, 1);
             c.DefaultNightDoctors = ReadInt($"Lékařů na noční směně [{c.DefaultNightDoctors}]: ", c.DefaultNightDoctors, 1);
 
-            Console.Write("Jiný počet o víkendu? (a/n) [n]: ");
-            if (Console.ReadLine()?.Trim().Equals("a", StringComparison.OrdinalIgnoreCase) == true)
+            bool hasWeekend = c.WeekendDayDoctors.HasValue || c.WeekendNightDoctors.HasValue;
+            Console.Write($"Jiný počet o víkendu? (a/n) [{(hasWeekend ? "a" : "n")}]: ");
+            string? wk = Console.ReadLine()?.Trim().ToLower();
+
+            if (wk == "a" || (string.IsNullOrEmpty(wk) && hasWeekend))
             {
-                c.WeekendDayDoctors = ReadInt("  Víkend denní: ", c.DefaultDayDoctors, 1);
-                c.WeekendNightDoctors = ReadInt("  Víkend noční: ", c.DefaultNightDoctors, 1);
+                c.WeekendDayDoctors = ReadInt($"  Víkend denní [{c.WeekendDayDoctors ?? c.DefaultDayDoctors}]: ", c.WeekendDayDoctors ?? c.DefaultDayDoctors, 1);
+                c.WeekendNightDoctors = ReadInt($"  Víkend noční [{c.WeekendNightDoctors ?? c.DefaultNightDoctors}]: ", c.WeekendNightDoctors ?? c.DefaultNightDoctors, 1);
             }
-            else
+            else if (wk == "n")
             {
                 c.WeekendDayDoctors = null;
                 c.WeekendNightDoctors = null;
@@ -122,12 +147,14 @@ namespace HospitalScheduler.UI
                 bool maxOne = c.Rules.Any(r => r.Type == "MaxOneShiftPerDay");
                 bool noAfter = c.Rules.Any(r => r.Type == "NoDayAfterNight");
                 bool noConsNights = c.Rules.Any(r => r.Type == "NoConsecutiveNights" && r.Doctor == null);
+                var globalStreak = c.Rules.FirstOrDefault(r => r.Type == "MaxConsecutiveDays" && r.Doctor == null);
 
                 Console.WriteLine("\n--- GLOBÁLNÍ PRAVIDLA ---");
                 Console.WriteLine($"1 - Max 1 směna denně              [{(maxOne ? "ANO" : "NE")}]");
                 Console.WriteLine($"2 - Po noční nesmí denní           [{(noAfter ? "ANO" : "NE")}]");
                 Console.WriteLine($"3 - Žádné 2 noční po sobě (všichni)[{(noConsNights ? "ANO" : "NE")}]");
-                Console.WriteLine("4 - Přidat povinnou kvalifikaci na každé směně");
+                Console.WriteLine($"4 - Max dnů v řadě (všichni)       [{(globalStreak?.Max?.ToString() ?? "NE")}]");
+                Console.WriteLine("5 - Přidat povinnou kvalifikaci na každé směně");
                 Console.WriteLine("0 - Zpět");
                 Console.Write("Volba: ");
 
@@ -137,6 +164,12 @@ namespace HospitalScheduler.UI
                     case "2": ToggleGlobalRule(c, "NoDayAfterNight"); break;
                     case "3": ToggleGlobalRule(c, "NoConsecutiveNights"); break;
                     case "4":
+                        int? maxDays = ReadOptionalInt("Max dnů v řadě pro všechny (Enter nebo 0 = vypnout): ");
+                        c.Rules.RemoveAll(r => r.Type == "MaxConsecutiveDays" && r.Doctor == null);
+                        if (maxDays.HasValue && maxDays.Value > 0)
+                            c.Rules.Add(new RuleConfig { Type = "MaxConsecutiveDays", Max = maxDays.Value });
+                        break;
+                    case "5":
                         Console.Write("Název kvalifikace (např. Chirurgie): ");
                         string? qual = Console.ReadLine()?.Trim();
                         if (!string.IsNullOrEmpty(qual))
@@ -157,56 +190,56 @@ namespace HospitalScheduler.UI
                 c.Rules.Add(new RuleConfig { Type = type });
         }
 
-        private static void AddDoctorQuick(HospitalConfig c)
+        // Přidává lékaře ve smyčce včetně základních omezení, dokud uživatel nezadá prázdný Enter
+        private static void AddDoctorsQuick(HospitalConfig c)
         {
-            Console.Write("\nJméno lékaře (Enter = konec): ");
-            string? name = Console.ReadLine()?.Trim();
-            if (string.IsNullOrEmpty(name)) return;
-
-            if (c.Doctors.Any(d => d.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+            while (true)
             {
-                Console.WriteLine("Lékař s tímto jménem už existuje.");
-                return;
-            }
+                Console.Write("\nJméno lékaře (Enter = konec přidávání): ");
+                string? name = Console.ReadLine()?.Trim();
+                if (string.IsNullOrEmpty(name)) return;
 
-            Console.Write("Kvalifikace (oddělené čárkou, Enter = žádné): ");
-            string? qualInput = Console.ReadLine();
-            var quals = string.IsNullOrWhiteSpace(qualInput)
-                ? new List<string>()
-                : qualInput.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
-
-            c.Doctors.Add(new DoctorConfig { Name = name, Qualifications = quals });
-
-            Console.Write("Pouze konkrétní typ směn? (d = jen den, n = jen noc, Enter = obě): ");
-            string? shiftChoice = Console.ReadLine()?.Trim().ToLower();
-            if (shiftChoice == "d" || shiftChoice == "n")
-            {
-                c.Rules.Add(new RuleConfig
+                if (c.Doctors.Any(d => d.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
                 {
-                    Type = "AllowedShiftType",
-                    Doctor = name,
-                    ShiftType = shiftChoice == "d" ? "Day" : "Night"
-                });
+                    Console.WriteLine("Lékař s tímto jménem už existuje.");
+                    continue;
+                }
+
+                Console.Write("Kvalifikace (oddělené čárkou, Enter = žádné): ");
+                var quals = ParseCommaList(Console.ReadLine());
+                c.Doctors.Add(new DoctorConfig { Name = name, Qualifications = quals });
+
+                Console.Write("Pouze konkrétní typ směn? (d = jen den, n = jen noc, Enter = obě): ");
+                string? shiftChoice = Console.ReadLine()?.Trim().ToLower();
+                if (shiftChoice == "d" || shiftChoice == "n")
+                {
+                    c.Rules.Add(new RuleConfig
+                    {
+                        Type = "AllowedShiftType",
+                        Doctor = name,
+                        ShiftType = shiftChoice == "d" ? "Day" : "Night"
+                    });
+                }
+
+                List<int> offDays = ReadDays($"Nedostupné dny 1..{c.DaysCount} (např. 1,3 / 8-14 / vikend / po, Enter = žádné): ", c.DaysCount);
+                if (offDays.Count > 0)
+                    c.Rules.Add(new RuleConfig { Type = "UnavailableDays", Doctor = name, Days = offDays });
+
+                int? minShifts = ReadOptionalInt("Minimálně směn celkem (Enter = bez limitu): ");
+                int? maxShifts = ReadOptionalInt("Maximálně směn celkem (Enter = bez limitu): ");
+                if (minShifts.HasValue || maxShifts.HasValue)
+                    c.Rules.Add(new RuleConfig { Type = "ShiftCount", Doctor = name, Min = minShifts, Max = maxShifts });
+
+                Console.Write("Zakázat 2 noční po sobě? (a/n) [n]: ");
+                if (Console.ReadLine()?.Trim().Equals("a", StringComparison.OrdinalIgnoreCase) == true)
+                    c.Rules.Add(new RuleConfig { Type = "NoConsecutiveNights", Doctor = name });
+
+                int? maxStreak = ReadOptionalInt("Max dnů v řadě bez pauzy (Enter = bez limitu): ");
+                if (maxStreak.HasValue && maxStreak.Value > 0)
+                    c.Rules.Add(new RuleConfig { Type = "MaxConsecutiveDays", Doctor = name, Max = maxStreak.Value });
+
+                Console.WriteLine($"Lékař '{name}' přidán.");
             }
-
-            List<int> offDays = ReadDays($"Nedostupné dny 1..{c.DaysCount} (např. 1,3 nebo 8-14, Enter = žádné): ", c.DaysCount);
-            if (offDays.Count > 0)
-                c.Rules.Add(new RuleConfig { Type = "UnavailableDays", Doctor = name, Days = offDays });
-
-            int? minShifts = ReadOptionalInt("Minimálně směn celkem (Enter = bez limitu): ");
-            int? maxShifts = ReadOptionalInt("Maximálně směn celkem (Enter = bez limitu): ");
-            if (minShifts.HasValue || maxShifts.HasValue)
-                c.Rules.Add(new RuleConfig { Type = "ShiftCount", Doctor = name, Min = minShifts, Max = maxShifts });
-
-            Console.Write("Zakázat 2 noční po sobě? (a/n) [n]: ");
-            if (Console.ReadLine()?.Trim().Equals("a", StringComparison.OrdinalIgnoreCase) == true)
-                c.Rules.Add(new RuleConfig { Type = "NoConsecutiveNights", Doctor = name });
-
-            int? maxStreak = ReadOptionalInt("Max dnů v řadě bez pauzy (Enter = bez limitu): ");
-            if (maxStreak.HasValue)
-                c.Rules.Add(new RuleConfig { Type = "MaxConsecutiveDays", Doctor = name, Max = maxStreak.Value });
-
-            Console.WriteLine($"Lékař '{name}' přidán.");
         }
 
         private static void RemoveDoctor(HospitalConfig c)
@@ -230,12 +263,14 @@ namespace HospitalScheduler.UI
                 return;
             }
 
-            Console.WriteLine("\n--- DALŠÍ PRAVIDLO ---");
+            Console.WriteLine("\n--- DALŠÍ PRAVIDLO / ÚPRAVA LÉKAŘE ---");
             Console.WriteLine("1 - Zakázaná dvojice (nesmí sloužit spolu)");
             Console.WriteLine("2 - Vyžaduje kolegu (smí sloužit jen s vybranými)");
             Console.WriteLine("3 - Typ směny s omezením na období (od dne - do dne)");
             Console.WriteLine("4 - Počet směn v období / typu (např. min 1 denní v 1. týdnu)");
-            Console.WriteLine("5 - Nedostupné dny pro existujícího lékaře");
+            Console.WriteLine("5 - Nedostupné dny pro lékaře (podporuje i vikend, po..ne)");
+            Console.WriteLine("6 - Zákaz 2 nočních po sobě / max dnů v řadě pro lékaře");
+            Console.WriteLine("7 - Upravit kvalifikace existujícího lékaře");
             Console.Write("Volba: ");
 
             switch (Console.ReadLine()?.Trim())
@@ -305,9 +340,31 @@ namespace HospitalScheduler.UI
                 case "5":
                     string? doc5 = PickDoctor(c, "Vyber lékaře");
                     if (doc5 == null) return;
-                    List<int> days = ReadDays($"Nedostupné dny 1..{c.DaysCount} (např. 1,3 nebo 8-14): ", c.DaysCount);
+                    List<int> days = ReadDays($"Nedostupné dny 1..{c.DaysCount} (např. 1,3 / 8-14 / vikend / po): ", c.DaysCount);
                     if (days.Count > 0)
                         c.Rules.Add(new RuleConfig { Type = "UnavailableDays", Doctor = doc5, Days = days });
+                    break;
+
+                case "6":
+                    string? doc6 = PickDoctor(c, "Vyber lékaře");
+                    if (doc6 == null) return;
+                    Console.Write("Zakázat 2 noční po sobě? (a/n) [n]: ");
+                    if (Console.ReadLine()?.Trim().Equals("a", StringComparison.OrdinalIgnoreCase) == true)
+                        c.Rules.Add(new RuleConfig { Type = "NoConsecutiveNights", Doctor = doc6 });
+                    int? max6 = ReadOptionalInt("Max dnů v řadě bez pauzy (Enter = přeskočit): ");
+                    if (max6.HasValue && max6.Value > 0)
+                        c.Rules.Add(new RuleConfig { Type = "MaxConsecutiveDays", Doctor = doc6, Max = max6.Value });
+                    break;
+
+                case "7":
+                    string? doc7 = PickDoctor(c, "Vyber lékaře");
+                    if (doc7 == null) return;
+                    var doctorObj = c.Doctors.First(d => d.Name == doc7);
+                    Console.WriteLine($"Aktuální kvalifikace: {(doctorObj.Qualifications.Count == 0 ? "(žádné)" : string.Join(", ", doctorObj.Qualifications))}");
+                    Console.Write("Nové kvalifikace (oddělené čárkou, '-' = smazat vše, Enter = ponechat): ");
+                    string? qRaw = Console.ReadLine()?.Trim();
+                    if (qRaw == "-") doctorObj.Qualifications.Clear();
+                    else if (!string.IsNullOrEmpty(qRaw)) doctorObj.Qualifications = ParseCommaList(qRaw);
                     break;
             }
         }
@@ -324,6 +381,10 @@ namespace HospitalScheduler.UI
             for (int i = 0; i < c.Rules.Count; i++)
             {
                 var r = c.Rules[i];
+                string? range = (r.FromDay.HasValue || r.ToDay.HasValue)
+                    ? $"období {(r.FromDay.HasValue ? r.FromDay.Value + 1 : 1)}..{(r.ToDay.HasValue ? r.ToDay.Value + 1 : c.DaysCount)}"
+                    : null;
+
                 string detail = string.Join(", ", new[]
                 {
                     r.Doctor,
@@ -332,8 +393,10 @@ namespace HospitalScheduler.UI
                     r.Qualification != null ? $"kval.: {r.Qualification}" : null,
                     r.ShiftType != null ? $"směna: {r.ShiftType}" : null,
                     r.Days != null ? $"dny: {string.Join(",", r.Days.Select(d => d + 1))}" : null,
+                    range,
                     r.Min.HasValue ? $"min={r.Min}" : null,
-                    r.Max.HasValue ? $"max={r.Max}" : null
+                    r.Max.HasValue ? $"max={r.Max}" : null,
+                    r.ExceptWeekends ? "kromě víkendů" : null
                 }.Where(s => !string.IsNullOrEmpty(s)));
 
                 Console.WriteLine($"  {i + 1}. {r.Type}" + (detail.Length > 0 ? $" ({detail})" : ""));
@@ -347,6 +410,7 @@ namespace HospitalScheduler.UI
             }
         }
 
+        // Uloží konfiguraci jako JSON do složky configs
         private static string SaveConfig(HospitalConfig config, string defaultFileName)
         {
             List<string> warnings = QuickValidator.Validate(config);
@@ -386,6 +450,13 @@ namespace HospitalScheduler.UI
             return Path.Combine(Directory.GetCurrentDirectory(), "configs");
         }
 
+        private static List<string> ParseCommaList(string? input)
+        {
+            return string.IsNullOrWhiteSpace(input)
+                ? new List<string>()
+                : input.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+        }
+
         private static string? PickDoctor(HospitalConfig c, string prompt)
         {
             for (int i = 0; i < c.Doctors.Count; i++)
@@ -411,6 +482,7 @@ namespace HospitalScheduler.UI
             return int.TryParse(raw, out int val) ? val : null;
         }
 
+        // Převede zadání dnů (čísla 1..N, rozsahy 8-14 i zkratky po..ne, vikend) na indexy od 0
         private static List<int> ReadDays(string prompt, int maxDays)
         {
             Console.Write(prompt);
@@ -420,7 +492,13 @@ namespace HospitalScheduler.UI
 
             foreach (string part in raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             {
-                if (part.Contains('-'))
+                if (DayShortcuts.TryGetValue(part, out int[]? weekdays))
+                {
+                    for (int d = 0; d < maxDays; d++)
+                        if (weekdays.Contains(d % 7))
+                            result.Add(d);
+                }
+                else if (part.Contains('-'))
                 {
                     string[] bounds = part.Split('-');
                     if (bounds.Length == 2 && int.TryParse(bounds[0], out int from) && int.TryParse(bounds[1], out int to))
