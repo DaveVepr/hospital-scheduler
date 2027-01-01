@@ -15,16 +15,11 @@ namespace HospitalScheduler.Rules
 
         public bool IsValidPartial(Schedule schedule, int shiftIndex, int doctorId)
         {
-            int currentDay = schedule.Shifts[shiftIndex].Day;
+            int day = schedule.Shifts[shiftIndex].Day;
             int countToday = 0;
 
-            foreach (var shift in schedule.Shifts)
-            {
-                if (shift.Day == currentDay && shift.DoctorIds.Contains(doctorId))
-                {
-                    countToday++;
-                }
-            }
+            if (schedule.Shifts[day * 2].DoctorIds.Contains(doctorId)) countToday++;
+            if (schedule.Shifts[day * 2 + 1].DoctorIds.Contains(doctorId)) countToday++;
 
             return countToday <= 1;
         }
