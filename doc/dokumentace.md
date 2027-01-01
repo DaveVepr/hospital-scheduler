@@ -62,8 +62,9 @@ classDiagram
         -HospitalConfig _config
         -ParallelSolver _solver
         -RunLogger _logger
-        +Run()
+        +Run(string initialConfig)
         -LoadConfig(string fileName) bool
+        -StartSolver()
         -PrintStatus()
     }
 
@@ -89,7 +90,8 @@ classDiagram
     }
 
     class HtmlExporter {
-        +Export(HospitalConfig config, List~Schedule~ solutions, string path)
+        +Export(HospitalConfig config, List~Schedule~ samples, long totalFound, string outputFolder) string
+        +OpenInBrowser(string filePath)
     }
 
     class HospitalConfig {
@@ -166,8 +168,7 @@ flowchart TD
     Start([Start: příkaz start]) --> Validate["QuickValidator.Validate()"]
     Validate -->|Nalezeny chyby| ShowErr["Výpis chyb uživateli (výpočet se nespustí)"]
     ShowErr --> End([Konec])
-    Validate -->|Konfigurace OK| Factory["RuleFactory.CreateRules()"]
-    Factory --> Split["GenerateInitialBranches(): naplnění ConcurrentQueue"]
+    Validate -->|Konfigurace OK| Split["GenerateInitialBranches(): naplnění ConcurrentQueue"]
     Split --> Spawn["Spuštění N pracovních vláken (Task.Run)"]
     Spawn --> Dequeue{"WorkerLoop: TryDequeue(out branch)"}
     Dequeue -->|Fronta prázdná nebo Cancel| FinishWorker["Ukončení vlákna + zápis do RunLogger"]
@@ -203,6 +204,7 @@ stateDiagram-v2
     Bezi --> Dokonceno : Vyčerpání všech větví
     Zastaveno --> Bezi : restart / start
     Dokonceno --> Bezi : restart / start
+    Pozastaveno --> [*] : exit
     Zastaveno --> [*] : exit
     Dokonceno --> [*] : exit
     Pripraveno --> [*] : exit
@@ -212,7 +214,7 @@ stateDiagram-v2
 * **`ConcurrentQueue<Schedule>`** – vláknově bezpečná fronta počátečních větví (každé vlákno si odebírá vlastní nezávislou větev, nevzniká duplicitní práce).
 * **`ManualResetEventSlim`** – šetrné uspání vláken při příkazu `pause` bez vytěžování CPU a okamžité probuzení při `resume`.
 * **`CancellationTokenSource`** – jednotný mechanismus pro ukončení výpočtu při `stop`, vypršení `TIMEOUT` i dosažení `LIMIT`.
-* **`Interlocked`** – atomické zvyšování a snižování celkového počítadla řešení bez nutnosti zamykání v horké smyčce.
+* **`Interlocked`** – atomické zvyšování a snižování celkového počítadla řešení bez nutnosti zamykání při každém nalezeném řešení.
 * **`lock`** – ochrana sdíleného seznamu ukázkových rozpisů (`_sampleSolutions`) a zápisu do log souboru (`RunLogger`).
 
 ---
@@ -235,9 +237,9 @@ Aplikace načítá vstupy z formátu JSON v kódování UTF-8 (názvy klíčů n
 
 **Povinné položky kořenového objektu:**
 * `hospitalName` *(string)* – název nemocnice/oddělení.
-* `daysCount` *(int, $\ge 1$)* – počet plánovaných dnů.
-* `defaultDayDoctors` *(int, $\ge 1$)* – počet lékařů na denní směně.
-* `defaultNightDoctors` *(int, $\ge 1$)* – počet lékařů na noční směně.
+* `daysCount` *(int, >= 1)* – počet plánovaných dnů.
+* `defaultDayDoctors` *(int, >= 1)* – počet lékařů na denní směně.
+* `defaultNightDoctors` *(int, >= 1)* – počet lékařů na noční směně.
 * `doctors` *(pole objektů)* – seznam lékařů (`name` povinné, `qualifications` nepovinné pole řetězců).
 * `rules` *(pole objektů)* – seznam omezujících pravidel (každé má povinný klíč `type`).
 
@@ -270,15 +272,16 @@ Aplikace načítá vstupy z formátu JSON v kódování UTF-8 (názvy klíčů n
 Podrobný rychlý přehled je uveden také v souboru [`README.md`](../README.md).
 
 ### 6.1 Spuštění bez IDE (doporučený způsob)
-Aplikace nevyžaduje instalaci ani vývojové prostředí. Stačí spustit připravený soubor **`/bin/HospitalScheduler.exe`**.
+Aplikace nevyžaduje instalaci ani vývojové prostředí. Stačí spustit připravený soubor **`/bin/HospitalScheduler.exe`** (případně s volitelným parametrem konfiguračního souboru: `HospitalScheduler.exe vu3.json`; bez parametru se načte výchozí `vo1.json`). Výchozí počet vláken odpovídá počtu logických jader CPU (`Environment.ProcessorCount`) a výchozí režim je `ALL`.
 
 ### 6.2 Základní příkazy v konzoli
 * `load <soubor>` – načte JSON ze složky `configs/` (např. `load vu3.json`).
-* `new` / `edit` – vytvoří novou konfiguraci nebo upraví aktuální v interaktivním editoru.
-* `mode all` | `mode limit <N>` | `mode timeout <sek>` – volba režimu běhu.
+* `new` / `edit` – vytvoří novou konfiguraci nebo upraví aktuální v interaktivním editoru (při zadávání nedostupných dnů podporuje i zkratky `vikend`, `po`, `ut`, `st`, `ct`, `pa`, `so`, `ne`).
+* `mode all` | `mode limit <N>` | `mode timeout <sek>` – volba režimu běhu (v režimu `LIMIT N` se ukládá až `N` ukázek, max. 50).
 * `threads <N>` – nastavení počtu paralelních vláken.
 * `start` | `pause` | `resume` | `stop` | `restart` – ovládání výpočtu za běhu.
 * `status` – průběžný stav, počet řešení, čas a statistiky jednotlivých vláken.
+* `show` – vypíše uložené ukázky rozpisů přímo v konzoli.
 * `html` – vygeneruje a otevře HTML přehled nalezených rozpisů.
 * `help` | `exit` – nápověda / bezpečné ukončení programu.
 
@@ -291,7 +294,7 @@ Aplikace nevyžaduje instalaci ani vývojové prostředí. Stačí spustit přip
 | Soubor konfigurace nenalezen | `FileNotFoundException` v `ConfigLoader` | Zkontrolovat název souboru ve složce `/configs` (včetně přípony `.json`). |
 | Syntaktická chyba v JSON | `JsonException` zachycená v `ConsoleUI` | Opravit formát JSON nebo konfiguraci upravit přes příkaz `edit`. |
 | Neznámý typ pravidla / lékaře | `ArgumentException` v `RuleFactory` | Zkontrolovat shodu jména lékaře v poli `doctors` a správný název v `type`. |
-| Zjevně nesplnitelné zadání | `QuickValidator.Validate()` před startem | Upravit počty lékařů, volné dny nebo atestace (aplikace vypíše konkrétní den a důvod). |
+| Zjevně nesplnitelné zadání | `QuickValidator.Validate()` při načtení i před startem | Upravit počty lékařů, volné dny nebo atestace přes `edit` (aplikace vypíše konkrétní den a důvod). |
 | Pokus o spuštění 2. instance | Systémový `Mutex` v `Program.cs` | Použít již běžící okno aplikace; duplicitní instance se sama bezpečně ukončí. |
 
 ---
@@ -299,24 +302,27 @@ Aplikace nevyžaduje instalaci ani vývojové prostředí. Stačí spustit přip
 ## 8. Testování, validace a výsledky
 
 ### 8.1 Automatické testy (`/test/HospitalScheduler.Tests`)
-Sada 6 automatických testů bez externích frameworků (spuštění přes `dotnet run --project test/HospitalScheduler.Tests`):
+Sada 8 automatických testů bez externích frameworků (spuštění přes `dotnet run --project test/HospitalScheduler.Tests`):
 
 | # | Test | Očekávaný výsledek | Výsledek |
 | :-: | :--- | :--- | :-: |
 | 1 | `vo1.json` (`ALL`, 2 vlákna) | Přesně 4 platné rozpisy | **PROŠEL** |
 | 2 | `r5x.json` (`QuickValidator`) | Okamžitá detekce nedostatku lékařů v pátek | **PROŠEL** |
-| 3 | `vu3.json` (`LIMIT 10`, 4 vlákna) | Zastavení přesně na 10 řešeních | **PROŠEL** |
-| 4 | `Schedule.Clone()` | Změna originálu neovlivní kopii | **PROŠEL** |
-| 5 | `MaxOneShiftPerDayRule` | Druhá směna stejného lékaře tentýž den zamítnuta | **PROŠEL** |
-| 6 | `RuleFactory` s neznámým pravidlem | Vyvolána výjimka `ArgumentException` | **PROŠEL** |
+| 3 | `vu3.json` (`LIMIT 10`, 4 vlákna) | Zastavení přesně na 10 řešeních a uložení 10 ukázek | **PROŠEL** |
+| 4 | `vt2.json` (`LIMIT 5`, 4 vlákna) | Nalezení 5 platných týdenních rozpisů | **PROŠEL** |
+| 5 | `o4v.json` (`LIMIT 1`, 4 vlákna) | Nalezení platného 28denního rozpisu pro 10 lékařů | **PROŠEL** |
+| 6 | `Schedule.Clone()` | Změna originálu neovlivní kopii | **PROŠEL** |
+| 7 | `MaxOneShiftPerDayRule` | Druhá směna stejného lékaře tentýž den zamítnuta | **PROŠEL** |
+| 8 | `RuleFactory` s neznámým pravidlem | Vyvolána výjimka `ArgumentException` | **PROŠEL** |
 
 ### 8.2 Manuální ověření a výkonnostní měření
 * **VO1 (`vo1.json`):** Režim `ALL` nalezl přesně **4 platné rozpisy** za zlomek sekundy.
+* **VT2 (`vt2.json`):** Režim `ALL` (Release) nalezl přesně **4 066 278 platných rozpisů** za **1,63 s** při rovnoměrném vytížení vláken.
 * **VU3 (`vu3.json`):**
-  * V režimu `LIMIT 10` okamžitě nalezeno 10 platných rozpisů; správnost všech 8 pravidel byla ručně ověřena v HTML výstupu.
+  * V režimu `LIMIT 10` okamžitě nalezeno a zobrazeno 10 platných rozpisů; správnost všech 8 pravidel byla ručně ověřena v HTML výstupu.
   * V zátěžovém testu (`ALL`, 12 vláken) bylo za **71,25 s** nalezeno **100 747 527 platných rozpisů** (~1,41 mil. řešení/s) s rovnoměrným vytížením všech 12 vláken (~8,2–8,7 mil. řešení na vlákno).
-* **O4V (`o4v.json`):** Ověřeno načtení 28denního rozpisu pro 10 lékařů včetně snížených víkendových směn.
-* **R5X (`r5x.json`):** `QuickValidator` okamžitě při načtení odhalil nesplnitelnost (`Den 5: je potřeba 4 lékařů, ale dostupných je jen 2`).
+* **O4V (`o4v.json`):** V režimu `LIMIT 1` nalezen kompletní 28denní rozpis pro 10 lékařů (včetně snížených víkendových směn, dovolené, max 3 dnů v řadě a týdenních minim) za **0,02 s**.
+* **R5X (`r5x.json`):** `QuickValidator` okamžitě odhalil nesplnitelnost (`Den 5: je potřeba 4 lékařů, ale dostupných je jen 2`) a umožnil konfiguraci rovnou upravit v editoru.
 
 Všechny funkční i nefunkční požadavky zadání byly splněny.
 
