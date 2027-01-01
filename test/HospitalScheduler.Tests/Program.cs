@@ -30,19 +30,44 @@ RunTest("2. R5X okamžitě zachytí QuickValidator (nedostatek v pátek)", () =>
     Assert(errors.Count > 0, "QuickValidator měl nahlásit nedostatek lékařů v pátek.");
 });
 
-RunTest("3. VU3 s režimem LIMIT 10 zastaví přesně na 10 řešeních", () =>
+RunTest("3. VU3 s režimem LIMIT 10 zastaví přesně na 10 řešeních a uloží 10 ukázek", () =>
 {
     var config = new ConfigLoader().Load("vu3.json");
     var rules = RuleFactory.CreateRules(config);
     var solver = new ParallelSolver(config, rules, new RunLogger());
 
-    solver.Start(threadCount: 4, limit: 10);
+    solver.Start(threadCount: 4, limit: 10, maxStoredSamples: 10);
     solver.WaitUntilFinished();
 
     Assert(solver.TotalFoundCount == 10, $"Očekáváno 10 řešení, nalezeno {solver.TotalFoundCount}.");
+    Assert(solver.GetSampleSolutions().Count == 10, $"Očekáváno 10 uložených ukázek, uloženo {solver.GetSampleSolutions().Count}.");
 });
 
-RunTest("4. Schedule.Clone vytvoří nezávislou hlubokou kopii", () =>
+RunTest("4. VT2 s režimem LIMIT 5 najde 5 platných týdenních rozpisů", () =>
+{
+    var config = new ConfigLoader().Load("vt2.json");
+    var rules = RuleFactory.CreateRules(config);
+    var solver = new ParallelSolver(config, rules, new RunLogger());
+
+    solver.Start(threadCount: 4, limit: 5, maxStoredSamples: 5);
+    solver.WaitUntilFinished();
+
+    Assert(solver.TotalFoundCount == 5, $"Očekáváno 5 řešení, nalezeno {solver.TotalFoundCount}.");
+});
+
+RunTest("5. O4V (28 dní, 10 lékařů) najde platný rozpis v režimu LIMIT 1", () =>
+{
+    var config = new ConfigLoader().Load("o4v.json");
+    var rules = RuleFactory.CreateRules(config);
+    var solver = new ParallelSolver(config, rules, new RunLogger());
+
+    solver.Start(threadCount: 4, limit: 1, maxStoredSamples: 1);
+    solver.WaitUntilFinished();
+
+    Assert(solver.TotalFoundCount == 1, $"Očekáváno 1 řešení, nalezeno {solver.TotalFoundCount}.");
+});
+
+RunTest("6. Schedule.Clone vytvoří nezávislou hlubokou kopii", () =>
 {
     var config = new HospitalConfig
     {
@@ -63,7 +88,7 @@ RunTest("4. Schedule.Clone vytvoří nezávislou hlubokou kopii", () =>
         "Klon byl ovlivněn změnou originálu.");
 });
 
-RunTest("5. MaxOneShiftPerDayRule zakáže stejného lékaře ve stejný den", () =>
+RunTest("7. MaxOneShiftPerDayRule zakáže stejného lékaře ve stejný den", () =>
 {
     var config = new HospitalConfig
     {
@@ -83,7 +108,7 @@ RunTest("5. MaxOneShiftPerDayRule zakáže stejného lékaře ve stejný den", (
     Assert(!rule.IsValidPartial(schedule, 1, 0), "Druhá směna stejného lékaře ve stejný den měla selhat.");
 });
 
-RunTest("6. RuleFactory vyhodí chybu pro neznámé pravidlo", () =>
+RunTest("8. RuleFactory vyhodí chybu pro neznámé pravidlo", () =>
 {
     var config = new HospitalConfig
     {
