@@ -22,15 +22,14 @@ namespace HospitalScheduler.UI
         private long? _limit = null;
         private int? _timeoutSeconds = null;
 
+        // Hlavní smyčka aplikace – čte příkazy uživatele z konzole
         public void Run(string? initialConfig)
         {
             PrintHeader();
             PrintHelp();
 
             if (!string.IsNullOrWhiteSpace(initialConfig))
-            {
                 LoadConfig(initialConfig);
-            }
 
             while (true)
             {
@@ -133,7 +132,7 @@ namespace HospitalScheduler.UI
                         else
                         {
                             _solver?.Stop();
-                            string? editedFile = ConfigEditor.Edit(_config, _currentFile);
+                            string? editedFile = ConfigEditor.Edit(_config, _currentFile ?? "custom.json");
                             if (editedFile != null)
                                 LoadConfig(editedFile);
                         }
@@ -152,6 +151,7 @@ namespace HospitalScheduler.UI
             }
         }
 
+        // Načte JSON konfiguraci, sestaví pravidla a případně vypíše varování z QuickValidatoru
         private bool LoadConfig(string fileName)
         {
             _solver?.Stop();
@@ -160,24 +160,21 @@ namespace HospitalScheduler.UI
             try
             {
                 HospitalConfig config = new ConfigLoader().Load(fileName);
-                List<string> errors = QuickValidator.Validate(config);
-
-                if (errors.Count > 0)
-                {
-                    WriteColor($"Konfigurace '{fileName}' je nesplnitelná:", ConsoleColor.Red);
-                    foreach (string err in errors)
-                        WriteColor($"  - {err}", ConsoleColor.Red);
-
-                    _config = null;
-                    _solver = null;
-                    return false;
-                }
-
                 List<IRule> rules = RuleFactory.CreateRules(config);
+
                 _config = config;
                 _solver = new ParallelSolver(_config, rules, _logger);
 
                 WriteColor($"Načteno: {_config.HospitalName} ({_config.DaysCount} dnů, {_config.Doctors.Count} lékařů, {rules.Count} pravidel)", ConsoleColor.Green);
+
+                List<string> errors = QuickValidator.Validate(config);
+                if (errors.Count > 0)
+                {
+                    WriteColor("Pozor – QuickValidator zjistil, že konfigurace je nesplnitelná (můžeš ji upravit příkazem 'edit'):", ConsoleColor.Red);
+                    foreach (string err in errors)
+                        WriteColor($"  - {err}", ConsoleColor.Red);
+                }
+
                 return true;
             }
             catch (Exception ex)
@@ -189,6 +186,7 @@ namespace HospitalScheduler.UI
             }
         }
 
+        // Před startem zkontroluje konfiguraci QuickValidatorem a spustí paralelní řešič
         private void StartSolver()
         {
             if (_solver == null || _config == null)
@@ -197,7 +195,18 @@ namespace HospitalScheduler.UI
                 return;
             }
 
-            _solver.Start(_threadCount, _limit, _timeoutSeconds);
+            List<string> errors = QuickValidator.Validate(_config);
+            if (errors.Count > 0)
+            {
+                WriteColor("Výpočet nebyl spuštěn – konfigurace je nesplnitelná:", ConsoleColor.Red);
+                foreach (string err in errors)
+                    WriteColor($"  - {err}", ConsoleColor.Red);
+                return;
+            }
+
+            // V režimu LIMIT ukládáme až N ukázek (omezeno na 5 až 50 kvůli paměti)
+            int maxSamples = _limit.HasValue ? (int)Math.Clamp(_limit.Value, 5, 50) : 5;
+            _solver.Start(_threadCount, _limit, _timeoutSeconds, maxSamples);
             WriteColor($"Výpočet spuštěn | Vlákna: {_threadCount} | Režim: {GetModeText()}", ConsoleColor.Green);
         }
 
@@ -246,6 +255,7 @@ namespace HospitalScheduler.UI
             }
         }
 
+        // Vypíše aktuální stav výpočtu a statistiky všech pracovních vláken
         private void PrintStatus()
         {
             if (_solver == null || _config == null)
@@ -258,21 +268,22 @@ namespace HospitalScheduler.UI
                 : _solver.IsRunning ? ConsoleColor.Green
                 : ConsoleColor.Cyan;
 
+            int shownThreads = _solver.ThreadCount > 0 ? _solver.ThreadCount : _threadCount;
+
             WriteColor($"--- STAV: {_solver.StatusText} ---", color);
             Console.WriteLine($"Nemocnice:    {_config.HospitalName} ({_currentFile})");
-            Console.WriteLine($"Režim:        {GetModeText()} | Vlákna: {_threadCount}");
+            Console.WriteLine($"Režim:        {GetModeText()} | Vlákna: {shownThreads}");
             Console.WriteLine($"Nalezeno:     {_solver.TotalFoundCount} platných rozpisů");
             Console.WriteLine($"Větví zbývá:  {_solver.PendingBranches} / {_solver.TotalBranches}");
             Console.WriteLine($"Čas výpočtu:  {_solver.Elapsed.TotalSeconds:F2} s");
             Console.WriteLine($"Log soubor:   {_logger.FilePath}");
+
             WorkerInfo[] workers = _solver.GetWorkers();
             if (workers.Length > 0)
             {
                 Console.WriteLine("Pracovní vlákna:");
                 foreach (var w in workers)
-                {
                     Console.WriteLine($"  Vlákno #{w.Id}: {w.State,-11} | Větví: {w.ProcessedBranches,3} | Nalezeno: {w.FoundSolutions}");
-                }
             }
         }
 
@@ -339,6 +350,7 @@ namespace HospitalScheduler.UI
         {
             Console.WriteLine("\nPříkazy:");
             Console.WriteLine("  load <soubor>        - načte JSON konfiguraci (např. load vu3.json)");
+            Console.WriteLine("  new / edit           - vytvoří novou nebo upraví aktuální konfiguraci");
             Console.WriteLine("  threads <počet>      - nastaví počet vláken");
             Console.WriteLine("  mode all             - hledá všechny platné rozpisy");
             Console.WriteLine("  mode limit <N>       - zastaví po nalezení N rozpisů");
@@ -350,9 +362,7 @@ namespace HospitalScheduler.UI
             Console.WriteLine("  status               - vypíše průběžný stav, čas a počet řešení");
             Console.WriteLine("  show                 - vypíše ukázky rozpisů do konzole");
             Console.WriteLine("  html                 - vygeneruje přehlednou HTML tabulku a otevře ji");
-            Console.WriteLine("  help / quit          - nápověda / ukončení programu");
-            Console.WriteLine("  new                   - Vytvoří novou konfiguraci nemocnice v editoru");
-            Console.WriteLine("  edit                  - Upraví aktuálně načtenou konfiguraci v editoru");
+            Console.WriteLine("  help / exit          - nápověda / bezpečné ukončení programu");
         }
 
         private static void WriteColor(string text, ConsoleColor color)
