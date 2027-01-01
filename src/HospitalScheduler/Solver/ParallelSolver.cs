@@ -105,7 +105,9 @@ namespace HospitalScheduler.Solver
             for (int i = 0; i < ThreadCount; i++)
             {
                 WorkerInfo worker = _workers[i];
-                workerTasks[i] = Task.Run(() => WorkerLoop(worker, token));
+                workerTasks[i] = Task.Factory.StartNew(
+    () => WorkerLoop(worker, token),
+    TaskCreationOptions.LongRunning);
             }
 
             _coordinatorTask = Task.Run(() =>
