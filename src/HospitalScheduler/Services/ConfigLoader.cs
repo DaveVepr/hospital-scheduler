@@ -25,32 +25,37 @@ namespace HospitalScheduler.Services
             HospitalConfig? config = JsonSerializer.Deserialize<HospitalConfig>(jsonText, JsonOptions);
 
             if (config == null)
-            {
                 throw new InvalidDataException($"Soubor '{fullPath}' je prázdný nebo neplatný JSON.");
-            }
 
             return config;
         }
 
-        private string FindConfigPath(string fileName)
+        private static string FindConfigPath(string fileName)
         {
             if (File.Exists(fileName))
-            {
                 return Path.GetFullPath(fileName);
-            }
 
-            string? dir = Directory.GetCurrentDirectory();
+            string? found = SearchUpForConfig(Directory.GetCurrentDirectory(), fileName)
+                         ?? SearchUpForConfig(AppContext.BaseDirectory, fileName);
+
+            if (found != null)
+                return found;
+
+            throw new FileNotFoundException($"Konfigurační soubor '{fileName}' nebyl nalezen.");
+        }
+
+        private static string? SearchUpForConfig(string startDir, string fileName)
+        {
+            string? dir = startDir;
             while (dir != null)
             {
                 string candidate = Path.Combine(dir, "configs", fileName);
                 if (File.Exists(candidate))
-                {
                     return candidate;
-                }
+
                 dir = Directory.GetParent(dir)?.FullName;
             }
-
-            throw new FileNotFoundException($"Konfigurační soubor '{fileName}' nebyl nalezen.");
+            return null;
         }
     }
 }
