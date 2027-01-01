@@ -59,6 +59,7 @@ namespace HospitalScheduler.Solver
             _logger = logger;
         }
 
+        // Spustí paralelní hledání rozpisů na zadaném počtu vláken
         public void Start(int threadCount, long? limit = null, int? timeoutSeconds = null, int maxStoredSamples = 5)
         {
             if (IsRunning)
@@ -74,6 +75,7 @@ namespace HospitalScheduler.Solver
             _workQueue = new ConcurrentQueue<Schedule>();
             _pauseEvent.Set();
 
+            _cts?.Dispose();
             _cts = new CancellationTokenSource();
             if (timeoutSeconds.HasValue && timeoutSeconds.Value > 0)
             {
@@ -181,6 +183,7 @@ namespace HospitalScheduler.Solver
             _logger.Log($"KONEC | Stav: {StatusText} | Nalezeno: {TotalFoundCount} | Čas: {_stopwatch.Elapsed.TotalSeconds:F2} s");
         }
 
+        // Rozdělení začátku stromu na nezávislé větve do fronty pro jednotlivá vlákna
         private void GenerateInitialBranches(Schedule schedule, int shiftIndex, int startDoctorId)
         {
             if (shiftIndex == _splitDepth)
@@ -209,6 +212,7 @@ namespace HospitalScheduler.Solver
             }
         }
 
+        // Hlavní smyčka vlákna – postupně si bere větve z fronty a prohledává je
         private void WorkerLoop(WorkerInfo worker, CancellationToken token)
         {
             worker.State = "Pracuje";
@@ -239,6 +243,7 @@ namespace HospitalScheduler.Solver
             _logger.Log($"[Vlákno {worker.Id}] KONEC | Stav: {worker.State} | Větví: {worker.ProcessedBranches} | Nalezeno: {worker.FoundSolutions}");
         }
 
+        // Rekurzivní prohledávání směn s ořezáváním neplatných větví
         private void Backtrack(Schedule schedule, int shiftIndex, int startDoctorId, WorkerInfo worker, CancellationToken token)
         {
             if (!_pauseEvent.IsSet)
