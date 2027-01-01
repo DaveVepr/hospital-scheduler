@@ -212,9 +212,9 @@ namespace HospitalScheduler.UI
 
         private void HandleThreads(string[] parts)
         {
-            if (parts.Length < 2 || !int.TryParse(parts[1], out int count) || count < 1)
+            if (parts.Length < 2 || !int.TryParse(parts[1], out int count) || count < 1 || count > 64)
             {
-                WriteColor("Použití: threads <počet> (např. threads 4)", ConsoleColor.Yellow);
+                WriteColor("Použití: threads <počet> (1 až 64, např. threads 4)", ConsoleColor.Yellow);
                 return;
             }
 
@@ -243,7 +243,7 @@ namespace HospitalScheduler.UI
                 _timeoutSeconds = null;
                 WriteColor($"Režim nastaven na: LIMIT ({_limit} rozpisů).", ConsoleColor.Cyan);
             }
-            else if (mode == "timeout" && parts.Length >= 3 && int.TryParse(parts[2], out int sec) && sec > 0)
+            else if (mode == "timeout" && parts.Length >= 3 && int.TryParse(parts[2], out int sec) && sec > 0 && sec <= 86400)
             {
                 _limit = null;
                 _timeoutSeconds = sec;

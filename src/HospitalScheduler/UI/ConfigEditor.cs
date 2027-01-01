@@ -120,9 +120,9 @@ namespace HospitalScheduler.UI
             string? name = Console.ReadLine()?.Trim();
             if (!string.IsNullOrEmpty(name)) c.HospitalName = name;
 
-            c.DaysCount = ReadInt($"Počet dnů [{c.DaysCount}]: ", c.DaysCount, 1);
-            c.DefaultDayDoctors = ReadInt($"Lékařů na denní směně [{c.DefaultDayDoctors}]: ", c.DefaultDayDoctors, 1);
-            c.DefaultNightDoctors = ReadInt($"Lékařů na noční směně [{c.DefaultNightDoctors}]: ", c.DefaultNightDoctors, 1);
+            c.DaysCount = ReadInt($"Počet dnů [{c.DaysCount}]: ", c.DaysCount, 1, 366);
+            c.DefaultDayDoctors = ReadInt($"Lékařů na denní směně [{c.DefaultDayDoctors}]: ", c.DefaultDayDoctors, 1, 100);
+            c.DefaultNightDoctors = ReadInt($"Lékařů na noční směně [{c.DefaultNightDoctors}]: ", c.DefaultNightDoctors, 1, 100);
 
             bool hasWeekend = c.WeekendDayDoctors.HasValue || c.WeekendNightDoctors.HasValue;
             Console.Write($"Jiný počet o víkendu? (a/n) [{(hasWeekend ? "a" : "n")}]: ");
@@ -428,13 +428,27 @@ namespace HospitalScheduler.UI
             if (!fileName.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
                 fileName += ".json";
 
-            string configsDir = FindConfigsDirectory();
-            Directory.CreateDirectory(configsDir);
-            string fullPath = Path.Combine(configsDir, fileName);
+            if (fileName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            {
+                Console.WriteLine("Neplatný název souboru (obsahuje zakázané znaky).");
+                return null;
+            }
 
-            File.WriteAllText(fullPath, JsonSerializer.Serialize(config, SaveOptions));
-            Console.WriteLine($"Uloženo do: {fullPath}");
-            return fileName;
+            try
+            {
+                string configsDir = FindConfigsDirectory();
+                Directory.CreateDirectory(configsDir);
+                string fullPath = Path.Combine(configsDir, fileName);
+
+                File.WriteAllText(fullPath, JsonSerializer.Serialize(config, SaveOptions));
+                Console.WriteLine($"Uloženo do: {fullPath}");
+                return fileName;
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Nepodařilo se uložit soubor: {ex.Message}");
+                return null;
+            }
         }
 
         private static string FindConfigsDirectory()
@@ -468,11 +482,11 @@ namespace HospitalScheduler.UI
             return null;
         }
 
-        private static int ReadInt(string prompt, int fallback, int min)
+        private static int ReadInt(string prompt, int fallback, int min, int max = int.MaxValue)
         {
             Console.Write(prompt);
             string? raw = Console.ReadLine()?.Trim();
-            return int.TryParse(raw, out int val) && val >= min ? val : fallback;
+            return int.TryParse(raw, out int val) && val >= min && val <= max ? val : fallback;
         }
 
         private static int? ReadOptionalInt(string prompt)
